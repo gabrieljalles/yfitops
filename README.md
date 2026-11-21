@@ -12,9 +12,9 @@ No Yfitops, a biblioteca é minha. Eu peço as músicas que quero, organizo do m
 
 <table>
   <tr>
-    <td width="33%" valign="top"><img src="docs/prints/inicio.png" alt="Tela de início"><br><b>Início.</b> Tocadas recentemente, favoritas e playlists logo de cara.</td>
-    <td width="33%" valign="top"><img src="docs/prints/biblioteca.png" alt="Biblioteca"><br><b>Biblioteca.</b> Busca por música, artista ou #tag, com ordenação e seleção em lote. A setinha mostra o que já está baixado no celular.</td>
-    <td width="33%" valign="top"><img src="docs/prints/tocando.png" alt="Tocando agora"><br><b>Tocando agora.</b> Vinil girando na cor da capa, aleatório, repetir e a fila do que vem a seguir.</td>
+    <td width="33%" valign="top"><img src="docs/prints/inicio.png" alt="Tela de início"><br><b>Início.</b> Tocadas recentemente, favoritas, mais tocadas e playlists logo de cara.</td>
+    <td width="33%" valign="top"><img src="docs/prints/biblioteca.png" alt="Biblioteca"><br><b>Biblioteca.</b> Busca por música, artista ou #tag, com ordenação e seleção em lote para tocar, baixar ou apagar várias de uma vez.</td>
+    <td width="33%" valign="top"><img src="docs/prints/tocando.png" alt="Tocando agora"><br><b>Tocando agora.</b> Capa com o vinil saindo da capa, aleatório, repetir e a fila do que vem a seguir.</td>
   </tr>
   <tr>
     <td valign="top"><img src="docs/prints/descobrir.png" alt="Descobrir: em alta"><br><b>Descobrir.</b> As músicas em alta no Brasil, no mundo e por gênero, com prévia de 30 segundos. Gostou, é só tocar em <i>pedir</i>.</td>
@@ -36,7 +36,7 @@ No Yfitops, a biblioteca é minha. Eu peço as músicas que quero, organizo do m
   </tr>
 </table>
 
-> Os prints são de uma conta de teste, com músicas e capas de exemplo.
+> Os prints são da minha biblioteca de verdade.
 
 ## Detalhes do funcionamento
 
