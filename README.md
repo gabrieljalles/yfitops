@@ -1,6 +1,46 @@
 # yfitops
 
-Player de música pessoal na nuvem: suas músicas criptografadas na Cloudflare (R2 + D1 + Workers), tocando em qualquer lugar.
+Meu próprio player de música, no celular e no navegador.
+
+## Por que existe
+
+Eu não queria mais pagar o Spotify. Mas também não queria só trocar de serviço: eu queria **controle sobre quais músicas ficam ou não no meu celular**. No Spotify, a música que está lá hoje pode sumir amanhã, os downloads ficam presos no app e eu não escolho a qualidade nem o espaço que cada coisa ocupa.
+
+No Yfitops, a biblioteca é minha. Eu peço as músicas que quero, organizo do meu jeito e decido, música por música ou playlist por playlist, o que fica baixado no aparelho para tocar sem internet e o que fica só na nuvem.
+
+## O que dá para fazer
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/prints/inicio.png" alt="Tela de início"><br><b>Início.</b> Tocadas recentemente, favoritas e playlists logo de cara.</td>
+    <td width="33%" valign="top"><img src="docs/prints/biblioteca.png" alt="Biblioteca"><br><b>Biblioteca.</b> Busca por música, artista ou #tag, com ordenação e seleção em lote. A setinha mostra o que já está baixado no celular.</td>
+    <td width="33%" valign="top"><img src="docs/prints/tocando.png" alt="Tocando agora"><br><b>Tocando agora.</b> Vinil girando na cor da capa, aleatório, repetir e a fila do que vem a seguir.</td>
+  </tr>
+  <tr>
+    <td valign="top"><img src="docs/prints/descobrir.png" alt="Descobrir: em alta"><br><b>Descobrir.</b> As músicas em alta no Brasil, no mundo e por gênero, com prévia de 30 segundos. Gostou, é só tocar em <i>pedir</i>.</td>
+    <td valign="top"><img src="docs/prints/pedir-playlist.png" alt="Pedir uma playlist pelo link"><br><b>Trazer uma playlist inteira.</b> Cole o link de uma playlist ou álbum do YouTube, Spotify ou Deezer e vêm todas as músicas, já com as tags que você escolher.</td>
+    <td valign="top"><img src="docs/prints/editar-playlist.png" alt="Editando uma playlist"><br><b>Playlists do seu jeito.</b> Em <i>editar</i>, arraste pela alça para mudar a ordem, tire músicas, renomeie. Um toque em <i>baixar</i> deixa a playlist inteira no celular.</td>
+  </tr>
+  <tr>
+    <td valign="top"><img src="docs/prints/opcoes-musica.png" alt="Opções da música"><br><b>Cada música.</b> Tocar em seguida, pôr na fila, baixar ou tirar do celular, colocar em playlists, dar tags e corrigir título, artista e álbum.</td>
+    <td colspan="2" valign="top">
+      <b>E também:</b>
+      <ul>
+        <li><b>Offline de verdade:</b> o que está baixado toca sem internet, inclusive com a tela bloqueada e com controles na notificação.</li>
+        <li><b>Qualidade e espaço sob controle:</b> versão leve (Opus 160 kbps) para economizar dados e espaço, ou máxima (FLAC) no download.</li>
+        <li><b>Tudo sincronizado:</b> biblioteca, playlists, favoritas e tags iguais no celular e no computador.</li>
+        <li><b>Privado:</b> músicas, capas, títulos e playlists são criptografados no aparelho antes de irem para a nuvem.</li>
+        <li><b>App Android</b> e PWA instalável no Android e no Windows.</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+> Os prints são de uma conta de teste, com músicas e capas de exemplo.
+
+## Detalhes do funcionamento
+
+Por baixo: Cloudflare (Workers + D1 + R2), React (PWA) e um app Android com Capacitor.
 
 - **Músicas só por link** (YouTube, Spotify ou Deezer). O pedido entra numa fila; um celular Android com o app (no Wi-Fi) baixa o áudio e envia ao servidor. Só quem pediu recebe a música na biblioteca; o celular que baixou não guarda nada. Músicas com mais de 13 minutos não entram.
 - **Versão leve** Opus 160 kbps (WebCodecs) para os dados móveis. O download offline deixa escolher **normal** (Opus) ou **máxima** (FLAC).
