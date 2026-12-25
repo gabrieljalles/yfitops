@@ -1,6 +1,6 @@
 import type { PartyHostView, PartyNow, PartyPickState } from "@yfitops/core";
 import { api } from "./api";
-import { addSong } from "./catalog";
+import { addSong, songTrackId } from "./catalog";
 import { libraryStore } from "./library";
 import { onNativeWake, nativeBackground } from "./native";
 import { createStore } from "./observable";
@@ -61,14 +61,15 @@ function nowPlaying(): PartyNow | null {
 function trackStates() {
   const p = playerStore.get();
   const current = p.queue[p.index];
-  const played = new Set(p.queue.slice(0, Math.max(0, p.index)));
+  const upcoming = new Set(p.queue.slice(p.index + 1));
   for (const pick of partyStore.get().picks) {
     const trackId = tracks[pick.id];
     if (!trackId) continue;
     const state = pending[pick.id] ?? pick.state;
     if (trackId === current && state !== "playing" && state !== "played") pending[pick.id] = "playing";
     else if (state === "playing" && trackId !== current) pending[pick.id] = "played";
-    else if (state === "queued" && played.has(trackId)) pending[pick.id] = "played";
+    // Saiu da fila sem estar tocando (já passou, ou alguém tirou da fila do player).
+    else if (state === "queued" && !upcoming.has(trackId)) pending[pick.id] = "played";
   }
 }
 
@@ -178,6 +179,20 @@ export function removePick(id: string) {
   const trackId = tracks[id];
   if (trackId) removeUpcoming(trackId);
   partyStore.set({ ...partyStore.get(), picks: partyStore.get().picks.map((p) => (p.id === id ? { ...p, state: "removed" } : p)) });
+  void tick();
+}
+
+/** Quem toca põe de novo, no fim da fila da festa, uma música que já tocou. */
+export function requeuePick(id: string) {
+  const pick = partyStore.get().picks.find((p) => p.id === id);
+  const trackId = tracks[id] ?? (pick?.song ? songTrackId(pick.song.id) : undefined);
+  if (!pick || !trackId || !libraryStore.get().tracks[trackId]) return toast("Essa música não está mais na biblioteca", "error");
+  tracks[id] = trackId;
+  save();
+  insertPartyTrack(trackId, new Set(Object.entries(tracks).filter(([k]) => k !== id).map(([, t]) => t)));
+  pending[id] = "queued";
+  partyStore.set({ ...partyStore.get(), picks: partyStore.get().picks.map((p) => (p.id === id ? { ...p, state: "queued", createdAt: Date.now() } : p)) });
+  toast(`De novo na fila: ${pick.title}`);
   void tick();
 }
 

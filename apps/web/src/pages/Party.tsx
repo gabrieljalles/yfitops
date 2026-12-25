@@ -6,7 +6,7 @@ import { Icon } from "../components/Icon";
 import { api } from "../lib/api";
 import { confirmDialog } from "../lib/dialog";
 import { useStore } from "../lib/observable";
-import { endParty, openParty, partyLink, partyStore, removePick, setPartyOpen } from "../lib/party";
+import { endParty, openParty, partyLink, partyStore, removePick, requeuePick, setPartyOpen } from "../lib/party";
 import { formatTime } from "../lib/tracks";
 import { attempt, toast } from "../lib/ui";
 
@@ -28,7 +28,7 @@ function pickStatus(p: PartyPick): { label: string; tone: "" | "on" | "err" | "m
   }
 }
 
-function PickRow({ p, onRemove }: { p: PartyPick; onRemove?: () => void }) {
+function PickRow({ p, onRemove, onRequeue }: { p: PartyPick; onRemove?: () => void; onRequeue?: () => void }) {
   const s = pickStatus(p);
   return (
     <li className={p.state === "playing" ? "active" : undefined}>
@@ -47,6 +47,11 @@ function PickRow({ p, onRemove }: { p: PartyPick; onRemove?: () => void }) {
           <Icon name="close" size={18} />
         </button>
       )}
+      {onRequeue && (
+        <button className="chip" title="Tocar de novo, no fim da fila da festa" onClick={onRequeue}>
+          <Icon name="queue" size={14} /> de novo
+        </button>
+      )}
     </li>
   );
 }
@@ -57,12 +62,15 @@ function PickLists({
   guest,
   canRemove,
   onRemove,
+  onRequeue,
 }: {
   picks: PartyPick[];
   /** Convidado: das que não deram certo, só vê as próprias. */
   guest?: boolean;
   canRemove: (p: PartyPick) => boolean;
   onRemove: (p: PartyPick) => void;
+  /** Quem toca: põe uma que já tocou no fim da fila de novo. */
+  onRequeue?: (p: PartyPick) => void;
 }) {
   const upcoming = picks.filter((p) => ["playing", "queued", "waiting"].includes(p.state) || (p.state === "failed" && (!guest || p.mine)));
   const order = { playing: 0, queued: 1, waiting: 2, failed: 3 } as Record<string, number>;
@@ -87,7 +95,7 @@ function PickLists({
           <h2>Já tocaram</h2>
           <ul className="tracks hits party-picks">
             {played.map((p) => (
-              <PickRow key={p.id} p={p} />
+              <PickRow key={p.id} p={p} onRequeue={onRequeue && (() => onRequeue(p))} />
             ))}
           </ul>
         </section>
@@ -185,7 +193,7 @@ export function PartyHostPage() {
         As escolhas entram depois da música que está tocando, na ordem em que chegaram, e ficam na sua biblioteca com a tag #festa.
         Deixe o app aberto (ou tocando) neste aparelho.
       </p>
-      <PickLists picks={picks} canRemove={(p) => p.state === "waiting" || p.state === "queued"} onRemove={(p) => removePick(p.id)} />
+      <PickLists picks={picks} canRemove={(p) => p.state === "waiting" || p.state === "queued"} onRemove={(p) => removePick(p.id)} onRequeue={(p) => requeuePick(p.id)} />
       <button
         className="link danger"
         onClick={async () => {

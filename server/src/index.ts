@@ -2189,7 +2189,12 @@ app.post("/party/sync", async (c) => {
     : [];
   await db.batch([
     db.prepare("UPDATE party_rooms SET now_playing = ?, seen_at = ? WHERE id = ?").bind(now, Date.now(), room.id),
-    ...states.map(([id, s]) => db.prepare("UPDATE party_picks SET state = ? WHERE id = ? AND room_id = ?").bind(s, id, room.id)),
+    // De novo na fila (já tinha tocado): vai para o fim, como uma escolha nova.
+    ...states.map(([id, s]) =>
+      db
+        .prepare("UPDATE party_picks SET created_at = CASE WHEN ? = 'queued' AND state = 'played' THEN ? ELSE created_at END, state = ? WHERE id = ? AND room_id = ?")
+        .bind(s, Date.now(), s, id, room.id),
+    ),
     ...cancel.flatMap((p) => cancelPartyImport(c.env, p)),
   ]);
   return c.json(await hostView(c.env, userId));
