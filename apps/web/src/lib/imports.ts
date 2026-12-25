@@ -347,13 +347,22 @@ export function refreshImports(): Promise<void> {
       const { requests, helpers } = await api.json<{ requests: ImportRequestInfo[]; helpers: number }>("/imports");
       patch({ helpers, loaded: true });
       const keep: ImportRequestInfo[] = [];
-      for (const r of requests) if (!(await deliver(r))) keep.push(r);
+      for (const r of requests) {
+        // Escolhida por um convidado da festa: a festa põe na biblioteca e na fila (lib/party).
+        if (r.opts.party) void endPartyRequest(r);
+        else if (!(await deliver(r))) keep.push(r);
+      }
       patch({ requests: keep });
     } finally {
       refreshing = null;
     }
   })();
   return refreshing;
+}
+
+/** Pedido da festa que terminou (pronto ou não): sai da fila, sem aviso. */
+async function endPartyRequest(r: ImportRequestInfo) {
+  if (finished(r)) await api.json(`/imports/${r.id}`, { method: "DELETE" }).catch(() => {});
 }
 
 /** Entrega o que ficou pronto. Devolve true se o pedido acabou sem falhas (e saiu da fila). */

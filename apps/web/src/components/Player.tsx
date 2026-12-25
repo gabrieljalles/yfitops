@@ -1,3 +1,4 @@
+import { navigate } from "../router";
 import { useEffect, useState } from "react";
 import type { BlobRef } from "@yfitops/core";
 import { coverUrl } from "../lib/blobs";
@@ -92,6 +93,16 @@ export function FullPlayer() {
           <Icon name="down" />
         </button>
         <span className="muted small">tocando agora</span>
+        <button
+          className="icon-btn fp-party"
+          onClick={() => {
+            close();
+            navigate("/festa");
+          }}
+          title="Festa: os amigos escolhem as próximas"
+        >
+          <Icon name="party" />
+        </button>
         <button className="icon-btn" onClick={() => openTrack(id)} title="Mais opções">
           <Icon name="more" />
         </button>

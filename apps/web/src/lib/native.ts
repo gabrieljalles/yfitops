@@ -189,9 +189,18 @@ export function holdAwake(on: boolean) {
 export const BACKGROUND_BUILD = 6;
 
 /** Liga ou desliga o segundo plano na parte nativa (app antigo: não faz nada). */
-export function nativeBackground(on: boolean) {
+/**
+ * Quem quer o app funcionando com a tela desligada (a fila de downloads, a festa).
+ * Fica ligado enquanto qualquer um quiser.
+ */
+const backgroundWanted = new Set<string>();
+export function nativeBackground(on: boolean, who = "spot") {
   if (!isNativeApp()) return;
-  void KeepAlive.background({ on }).catch(() => {});
+  const before = backgroundWanted.size > 0;
+  if (on) backgroundWanted.add(who);
+  else backgroundWanted.delete(who);
+  const after = backgroundWanted.size > 0;
+  if (before !== after) void KeepAlive.background({ on: after }).catch(() => {});
 }
 
 /** A pessoa já deixou o app funcionar em segundo plano? (app antigo ou navegador: null) */

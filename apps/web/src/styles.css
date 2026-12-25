@@ -2857,3 +2857,142 @@ li.previewing .hit-play {
 .invite-note {
   margin: 0 0 4px;
 }
+
+/* ---------- Festa ---------- */
+.party h1 {
+  margin-bottom: 4px;
+}
+.party > section {
+  margin-top: 24px;
+}
+.party-name {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 0;
+}
+.party-name input {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--text);
+  padding: 12px 14px;
+  font: inherit;
+}
+.party-invite {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 16px 0;
+}
+/* O QR code fica sempre preto no branco (no tema escuro também), senão a câmera não lê. */
+.party-qr {
+  width: 200px;
+  height: 200px;
+  background: #fff;
+  border-radius: 12px;
+  image-rendering: pixelated;
+  flex: none;
+}
+.party-invite-text {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.party-code {
+  font-size: 2rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  margin: 4px 0 12px;
+}
+.party-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.party-picks li {
+  align-items: center;
+}
+.party-state {
+  flex: none;
+  white-space: nowrap;
+}
+.party-state.err {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+.party-state.muted {
+  color: var(--muted);
+}
+.party-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.party-banner > span:first-of-type {
+  flex: 1;
+}
+.party-banner svg {
+  color: var(--accent);
+}
+/* Convidado: a página inteira, sem menu nem player. */
+.party-guest {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 20px 16px 48px;
+}
+.party-brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px;
+}
+.party-now {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 16px 0 8px;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.party-now-cover {
+  width: 64px;
+  height: 64px;
+  flex: none;
+  border-radius: 8px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+.party-now-cover img,
+.party-now-cover svg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.party-now .track-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+/* Linha de ajuste que é um botão (abre outra tela). */
+button.setting-row {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}

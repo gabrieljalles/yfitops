@@ -16,6 +16,13 @@ import {
   MAX_SONG_SECONDS,
   TOO_LONG_LOCAL,
   type ImportOpts,
+  type PartyGuestView,
+  type PartyHostView,
+  type PartyNow,
+  type PartyPick,
+  type PartyPickState,
+  PARTY_GUEST_LIMIT,
+  PARTY_ROOM_LIMIT,
   type ImportRequestInfo,
   type ImportTrackStatus,
   type ItemKind,
@@ -468,6 +475,205 @@ app.post("/auth/reset/finish", async (c) => {
   return c.json(await sessionResponse(c, row.user_id));
 });
 
+// ---------------- Festa (convidados, sem conta) ----------------
+// Quem toca abre uma sala (rotas /party, mais abaixo) e mostra o link ou o QR code.
+// Os convidados abrem /#/festa/CÓDIGO no próprio celular, sem entrar, e escolhem as
+// próximas músicas na busca do Deezer. A que ainda não está pronta vira um pedido
+// normal na fila de downloads da conta de quem toca; os celulares dos convidados
+// não baixam nada. Nada aqui mostra o catálogo do servidor.
+
+const PARTY_CODE_RE = /^[A-Z2-9]{6}$/;
+const PARTY_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const GUEST_RE = /^[A-Za-z0-9_-]{16,64}$/;
+/** Sem sinal do celular que toca há mais que isto: a festa aparece como parada. */
+const PARTY_LIVE = 90_000;
+/** Sem sinal há mais que isto: a festa acabou. */
+const PARTY_EXPIRE = 12 * 60 * 60_000;
+
+type PartyRoomRow = { id: string; user_id: string; name: string; open: number; now_playing: string | null; created_at: number; seen_at: number };
+type PartyPickRow = {
+  id: string;
+  guest: string;
+  guest_name: string;
+  deezer_id: string;
+  title: string;
+  artist: string;
+  cover: string | null;
+  import_id: string | null;
+  song_id: string | null;
+  state: string;
+  created_at: number;
+  tStatus: string | null;
+  progress: number | null;
+  rStatus: string | null;
+  rId: string | null;
+};
+
+function newPartyCode(): string {
+  const b = randomBytes(6);
+  return [...b].map((x) => PARTY_ALPHABET[x % PARTY_ALPHABET.length]).join("");
+}
+
+/** As escolhas da festa (as mais recentes), com o andamento do download das que ainda chegam. */
+async function partyRows(env: Env, roomId: string, withRemoved: boolean): Promise<PartyPickRow[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT p.id, p.guest, p.guest_name, p.deezer_id, p.title, p.artist, p.cover, p.import_id, p.song_id, p.state, p.created_at,
+            (SELECT t.status FROM import_tracks t WHERE t.request_id = p.import_id LIMIT 1) AS tStatus,
+            (SELECT t.progress FROM import_tracks t WHERE t.request_id = p.import_id LIMIT 1) AS progress,
+            r.status AS rStatus, r.id AS rId
+     FROM party_picks p LEFT JOIN import_requests r ON r.id = p.import_id
+     WHERE p.room_id = ? ${withRemoved ? "" : "AND p.state != 'removed'"}
+     ORDER BY p.created_at DESC LIMIT 60`,
+  )
+    .bind(roomId)
+    .all<PartyPickRow>();
+  return results.reverse();
+}
+
+function partyPick(r: PartyPickRow, guest?: string): PartyPick {
+  let state = r.state as PartyPickState;
+  let progress: number | undefined;
+  if (state === "waiting" && !r.song_id && r.import_id) {
+    // O pedido sumiu sem música, ou o download falhou de vez.
+    if (!r.rId || r.rStatus === "failed" || r.tStatus === "failed" || r.tStatus === "skipped") state = "failed";
+    else if (r.tStatus === "working") progress = Math.round(Math.max(0, Math.min(1, r.progress ?? 0)) * 100);
+  }
+  return {
+    id: r.id,
+    title: r.title,
+    artist: r.artist,
+    cover: r.cover,
+    guestName: r.guest_name,
+    state,
+    ...(progress !== undefined && { progress }),
+    ...(guest && r.guest === guest && { mine: true }),
+    createdAt: r.created_at,
+  };
+}
+
+/** A sala pelo código, se a festa continua (quem toca deu sinal e está com a conta em dia). */
+async function liveRoom(env: Env, code: string): Promise<PartyRoomRow> {
+  if (!PARTY_CODE_RE.test(code)) fail(404, "Essa festa não existe");
+  const row = await env.DB.prepare(
+    `SELECT r.*, u.email, u.status, u.paid_until, u.helper_account FROM party_rooms r JOIN users u ON u.id = r.user_id WHERE r.id = ?`,
+  )
+    .bind(code)
+    .first<PartyRoomRow & { email: string; status: string; paid_until: number; helper_account: number }>();
+  if (!row || row.seen_at < Date.now() - PARTY_EXPIRE) fail(404, "Essa festa acabou");
+  const active = row.status === "approved" && (row.paid_until > Date.now() || row.helper_account || isAdmin(env, row.email));
+  if (!active) fail(404, "Essa festa acabou");
+  return row;
+}
+
+const guestKey = (c: Ctx) => {
+  const g = c.req.header("X-Guest") ?? "";
+  return GUEST_RE.test(g) ? g : undefined;
+};
+
+app.get("/festa/:code", async (c) => {
+  const room = await liveRoom(c.env, c.req.param("code"));
+  const guest = guestKey(c);
+  const view: PartyGuestView = {
+    name: room.name,
+    open: !!room.open,
+    live: room.seen_at > Date.now() - PARTY_LIVE,
+    now: room.now_playing ? (JSON.parse(room.now_playing) as PartyNow) : null,
+    picks: (await partyRows(c.env, room.id, false)).map((r) => partyPick(r, guest)),
+  };
+  return c.json(view);
+});
+
+app.get("/festa/:code/search", async (c) => {
+  await liveRoom(c.env, c.req.param("code"));
+  return c.json({ tracks: await deezerSearch(c.req.query("q")) });
+});
+
+/** Um convidado escolhe uma música (pelo id do Deezer). */
+app.post("/festa/:code/picks", async (c) => {
+  const room = await liveRoom(c.env, c.req.param("code"));
+  if (!room.open) fail(403, "Os pedidos estão fechados agora");
+  const guest = guestKey(c);
+  if (!guest) fail(400, "Aparelho inválido");
+  const body = await c.req.json<{ deezerId: string; name?: string }>();
+  const deezerId = String(body.deezerId ?? "");
+  if (!/^\d{1,20}$/.test(deezerId)) fail(400, "Música inválida");
+  const name = text(body.name, 30) || "Convidado";
+  const db = c.env.DB;
+  const same = await db
+    .prepare("SELECT id FROM party_picks WHERE room_id = ? AND deezer_id = ? AND state IN ('waiting', 'queued', 'playing')")
+    .bind(room.id, deezerId)
+    .first<{ id: string }>();
+  if (same) return c.json({ id: same.id, already: true });
+  const counts = await db
+    .prepare(
+      `SELECT COUNT(*) AS room, SUM(guest = ?) AS mine FROM party_picks WHERE room_id = ? AND state IN ('waiting', 'queued')`,
+    )
+    .bind(guest, room.id)
+    .first<{ room: number; mine: number | null }>();
+  if ((counts?.mine ?? 0) >= PARTY_GUEST_LIMIT) fail(429, `Você já tem ${PARTY_GUEST_LIMIT} músicas esperando. Espere uma tocar.`);
+  if ((counts?.room ?? 0) >= PARTY_ROOM_LIMIT) fail(429, "A fila da festa está cheia. Espere algumas tocarem.");
+  // Os dados vêm do Deezer (e não do convidado).
+  const t = await deezerCached<DeezerTrack & { error?: unknown }>(`/track/${deezerId}`, 24 * 60 * 60);
+  if (!t.id || !t.title || t.readable === false) fail(404, "Essa música não está disponível");
+  const duration = t.duration ?? 0;
+  if (duration > MAX_SONG_SECONDS) fail(413, "Músicas com mais de 13 minutos não entram");
+  const hit = deezerHit(t);
+  const song = await findSong(c.env, {
+    artist: text(hit.artist),
+    title: text(hit.title),
+    duration,
+    sources: [`deezer:${deezerId}`],
+  });
+  const id = randomId();
+  const now = Date.now();
+  const importId = song ? null : randomId();
+  const opts: ImportOpts = { tags: ["festa"], playlist: false, party: true };
+  await db.batch([
+    ...(importId
+      ? [
+          db
+            .prepare("INSERT INTO import_requests (id, user_id, url, opts, created_at) VALUES (?, ?, ?, ?, ?)")
+            .bind(importId, room.user_id, hit.url, JSON.stringify(opts), now),
+        ]
+      : [db.prepare("INSERT OR IGNORE INTO song_requests (user_id, song_id, created_at) VALUES (?, ?, ?)").bind(room.user_id, song!.id, now)]),
+    db
+      .prepare(
+        `INSERT INTO party_picks (id, room_id, guest, guest_name, deezer_id, title, artist, album, cover, duration, import_id, song_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(id, room.id, guest, name, deezerId, text(hit.title), text(hit.artist), text(hit.album), hit.cover, duration, importId, song?.id ?? null, now),
+  ]);
+  return c.json({ id });
+});
+
+/** O convidado desiste da própria escolha (antes de tocar). */
+app.delete("/festa/:code/picks/:id", async (c) => {
+  const room = await liveRoom(c.env, c.req.param("code"));
+  const guest = guestKey(c);
+  const id = checkId(c.req.param("id"));
+  const pick = await c.env.DB.prepare(
+    "SELECT import_id, song_id FROM party_picks WHERE id = ? AND room_id = ? AND guest = ? AND state IN ('waiting', 'queued')",
+  )
+    .bind(id, room.id, guest ?? "")
+    .first<{ import_id: string | null; song_id: string | null }>();
+  if (!pick) fail(404, "Essa música já tocou ou saiu da fila");
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE party_picks SET state = 'removed' WHERE id = ?").bind(id),
+    ...cancelPartyImport(c.env, pick),
+  ]);
+  return c.json({ ok: true });
+});
+
+/** Ninguém mais quer a música: o download que ainda não terminou é cancelado. */
+function cancelPartyImport(env: Env, pick: { import_id: string | null; song_id: string | null }) {
+  if (!pick.import_id || pick.song_id) return [];
+  const none = "NOT EXISTS (SELECT 1 FROM import_tracks WHERE request_id = ? AND status = 'done')";
+  return [
+    env.DB.prepare(`DELETE FROM import_tracks WHERE request_id = ? AND ${none}`).bind(pick.import_id, pick.import_id),
+    env.DB.prepare(`DELETE FROM import_requests WHERE id = ? AND ${none}`).bind(pick.import_id, pick.import_id),
+  ];
+}
+
 // ---------------- Rotas autenticadas ----------------
 
 /** Rotas que quem ainda espera aprovação (ou está com o pagamento vencido) pode usar. */
@@ -481,6 +687,8 @@ const EXPIRED_OK = (path: string) => PENDING_OK.includes(path) || path.startsWit
 
 app.use("/*", async (c, next) => {
   if (c.req.path.startsWith("/api/auth/") && !PENDING_OK.includes(c.req.path)) return next();
+  // Convidados da festa: sem conta (as rotas ficam antes deste ponto).
+  if (c.req.path.startsWith("/api/festa/")) return next();
   const header = c.req.header("Authorization") ?? "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : (c.req.query("t") ?? "");
   if (!token) fail(401, "Não autenticado");
@@ -1198,6 +1406,8 @@ async function deleteUser(env: Env, id: string) {
     env.DB.prepare("DELETE FROM items WHERE owner = ?").bind(id),
     env.DB.prepare("DELETE FROM song_owners WHERE user_id = ?").bind(id),
     env.DB.prepare("DELETE FROM song_requests WHERE user_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM party_picks WHERE room_id IN (SELECT id FROM party_rooms WHERE user_id = ?)").bind(id),
+    env.DB.prepare("DELETE FROM party_rooms WHERE user_id = ?").bind(id),
     env.DB.prepare("DELETE FROM blobs WHERE owner = ?").bind(id),
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(id),
     env.DB.prepare("DELETE FROM recovery_tokens WHERE user_id = ?").bind(id),
@@ -1880,6 +2090,129 @@ app.delete("/imports/:id", async (c) => {
   return c.json({ ok: true });
 });
 
+// ---------------- Festa (quem toca) ----------------
+
+/** A festa de quem toca, com a música do catálogo das escolhas que ficaram prontas. */
+async function hostView(env: Env, userId: string): Promise<PartyHostView> {
+  const room = await env.DB.prepare("SELECT * FROM party_rooms WHERE user_id = ?").bind(userId).first<PartyRoomRow>();
+  if (!room) return { room: null, picks: [] };
+  const rows = await partyRows(env, room.id, true);
+  const ids = [...new Set(rows.map((r) => r.song_id).filter((x): x is string => !!x))];
+  const songs = new Map<string, SongInfo>();
+  for (const id of ids) {
+    const s = await liveSong(env, id);
+    if (s && s.status === "ready") {
+      const { status: _s, mergedInto: _m, uploadedBy: _u, ...info } = s;
+      songs.set(id, info);
+    }
+  }
+  return {
+    room: { code: room.id, name: room.name, open: !!room.open, createdAt: room.created_at },
+    picks: rows.map((r) => ({
+      ...partyPick(r),
+      deezerId: r.deezer_id,
+      ...(r.song_id && songs.has(r.song_id) && { song: songs.get(r.song_id) }),
+    })),
+  };
+}
+
+app.get("/party", async (c) => c.json(await hostView(c.env, c.get("userId"))));
+
+/** Abre a festa (ou reabre a que já existe). */
+app.post("/party", async (c) => {
+  const body = await c.req.json<{ name?: string }>().catch(() => ({}) as { name?: string });
+  const name = text(body.name, 40) || "Festa";
+  const userId = c.get("userId");
+  const now = Date.now();
+  const db = c.env.DB;
+  const room = await db.prepare("SELECT id FROM party_rooms WHERE user_id = ?").bind(userId).first<{ id: string }>();
+  if (room) {
+    await db.prepare("UPDATE party_rooms SET name = ?, open = 1, seen_at = ? WHERE id = ?").bind(name, now, room.id).run();
+  } else {
+    for (let i = 0; ; i++) {
+      const code = newPartyCode();
+      const r = await db
+        .prepare("INSERT OR IGNORE INTO party_rooms (id, user_id, name, created_at, seen_at) VALUES (?, ?, ?, ?, ?)")
+        .bind(code, userId, name, now, now)
+        .run();
+      if (r.meta.changes) break;
+      if (i > 5) fail(409, "Não consegui criar a festa. Tente de novo.");
+    }
+  }
+  return c.json(await hostView(c.env, userId));
+});
+
+/** Aceitar ou não pedidos, mudar o nome. */
+app.patch("/party", async (c) => {
+  const body = await c.req.json<{ open?: boolean; name?: string }>();
+  const userId = c.get("userId");
+  if (typeof body.open === "boolean")
+    await c.env.DB.prepare("UPDATE party_rooms SET open = ? WHERE user_id = ?").bind(body.open ? 1 : 0, userId).run();
+  const name = text(body.name, 40);
+  if (name) await c.env.DB.prepare("UPDATE party_rooms SET name = ? WHERE user_id = ?").bind(name, userId).run();
+  return c.json(await hostView(c.env, userId));
+});
+
+/**
+ * O celular que toca dá sinal (a cada poucos segundos, com a festa aberta): o que está
+ * tocando e o que aconteceu com as escolhas (entrou na fila, tocando, tocou, tirada).
+ */
+app.post("/party/sync", async (c) => {
+  const body = await c.req.json<{ now?: PartyNow | null; states?: Record<string, PartyPickState> }>();
+  const userId = c.get("userId");
+  const db = c.env.DB;
+  const room = await db.prepare("SELECT id FROM party_rooms WHERE user_id = ?").bind(userId).first<{ id: string }>();
+  if (!room) return c.json({ room: null, picks: [] } satisfies PartyHostView);
+  const n = body.now;
+  const now =
+    n && typeof n.title === "string"
+      ? JSON.stringify({
+          title: text(n.title),
+          artist: text(n.artist),
+          ...(typeof n.cover === "string" && /^https:\/\/[\w.-]+\/\S{1,500}$/.test(n.cover) && { cover: n.cover }),
+          playing: n.playing === true,
+        } satisfies PartyNow)
+      : null;
+  const allowed: PartyPickState[] = ["queued", "playing", "played", "removed"];
+  const states = Object.entries(body.states ?? {})
+    .filter(([id, s]) => ID_RE.test(id) && allowed.includes(s))
+    .slice(0, 60);
+  const removed = states.filter(([, s]) => s === "removed").map(([id]) => id);
+  const cancel = removed.length
+    ? (
+        await db
+          .prepare(`SELECT import_id, song_id FROM party_picks WHERE room_id = ? AND id IN (${removed.map(() => "?").join(",")})`)
+          .bind(room.id, ...removed)
+          .all<{ import_id: string | null; song_id: string | null }>()
+      ).results
+    : [];
+  await db.batch([
+    db.prepare("UPDATE party_rooms SET now_playing = ?, seen_at = ? WHERE id = ?").bind(now, Date.now(), room.id),
+    ...states.map(([id, s]) => db.prepare("UPDATE party_picks SET state = ? WHERE id = ? AND room_id = ?").bind(s, id, room.id)),
+    ...cancel.flatMap((p) => cancelPartyImport(c.env, p)),
+  ]);
+  return c.json(await hostView(c.env, userId));
+});
+
+/** Acaba a festa: o link para de funcionar. O que ainda baixava é cancelado. */
+app.delete("/party", async (c) => {
+  const userId = c.get("userId");
+  const db = c.env.DB;
+  const room = await db.prepare("SELECT id FROM party_rooms WHERE user_id = ?").bind(userId).first<{ id: string }>();
+  if (room) {
+    const { results } = await db
+      .prepare("SELECT import_id, song_id FROM party_picks WHERE room_id = ? AND state = 'waiting'")
+      .bind(room.id)
+      .all<{ import_id: string | null; song_id: string | null }>();
+    await db.batch([
+      ...results.flatMap((p) => cancelPartyImport(c.env, p)),
+      db.prepare("DELETE FROM party_picks WHERE room_id = ?").bind(room.id),
+      db.prepare("DELETE FROM party_rooms WHERE id = ?").bind(room.id),
+    ]);
+  }
+  return c.json({ room: null, picks: [] } satisfies PartyHostView);
+});
+
 /**
  * Um celular pede trabalho (e avisa que está disponível). Responde com um link
  * para ler, uma música para baixar, ou nada (e quantos segundos esperar).
@@ -2123,6 +2456,8 @@ app.post("/spot/list/:id", async (c) => {
         .prepare("INSERT OR IGNORE INTO song_requests (user_id, song_id, created_at) SELECT user_id, ?, ? FROM import_requests WHERE id = ?")
         .bind(songId, now, id),
     ),
+    // Escolhida na festa e já pronta.
+    ...known.slice(0, 1).map((songId) => db.prepare("UPDATE party_picks SET song_id = ? WHERE import_id = ? AND song_id IS NULL").bind(songId, id)),
     db
       .prepare(
         "UPDATE import_requests SET status = 'listed', provider = ?, source = ?, name = ?, truncated = ?, error = NULL, device = NULL WHERE id = ?",
@@ -2174,6 +2509,10 @@ app.post("/spot/track/:id", async (c) => {
          SELECT r.user_id, ?, ? FROM import_tracks t JOIN import_requests r ON r.id = t.request_id WHERE t.id = ?`,
       )
       .bind(songId, Date.now(), id),
+    // Escolhida na festa: fica pronta para tocar (mesmo depois que o pedido sair da fila).
+    db
+      .prepare("UPDATE party_picks SET song_id = ? WHERE song_id IS NULL AND import_id = (SELECT request_id FROM import_tracks WHERE id = ?)")
+      .bind(songId, id),
   ]);
   return c.json({ ok: true });
 });
@@ -2187,9 +2526,11 @@ app.post("/spot/track/:id", async (c) => {
  * Busca de músicas pelo nome, no catálogo público do Deezer (o servidor não consegue
  * buscar no YouTube). Quem pede escolhe uma e ela vira um pedido normal pelo link do Deezer.
  */
-app.get("/search/tracks", async (c) => {
-  const q = text(c.req.query("q"), 120);
-  if (q.length < 2) return c.json({ tracks: [] });
+app.get("/search/tracks", async (c) => c.json({ tracks: await deezerSearch(c.req.query("q")) }));
+
+async function deezerSearch(raw: unknown): Promise<TrackSearchHit[]> {
+  const q = text(raw, 120);
+  if (q.length < 2) return [];
   let res: Response;
   try {
     res = await fetch(`https://api.deezer.com/search?limit=20&q=${encodeURIComponent(q)}`, { signal: AbortSignal.timeout(8000) });
@@ -2198,8 +2539,8 @@ app.get("/search/tracks", async (c) => {
   }
   if (!res.ok) fail(502, "A busca não respondeu agora. Tente de novo ou cole um link.");
   const dz = await res.json<{ data?: DeezerTrack[] }>();
-  return c.json({ tracks: deezerHits(dz.data) });
-});
+  return deezerHits(dz.data);
+}
 
 // ---------------- Descobrir ----------------
 // Músicas que a pessoa ainda não tem, vindas só do Deezer (as paradas e os artistas
@@ -2341,5 +2682,13 @@ export default {
   fetch: app.fetch,
   scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(tidyCatalog(env));
+    // Festas esquecidas abertas (sem sinal de quem toca há 12 h).
+    const old = Date.now() - PARTY_EXPIRE;
+    ctx.waitUntil(
+      env.DB.batch([
+        env.DB.prepare("DELETE FROM party_picks WHERE room_id IN (SELECT id FROM party_rooms WHERE seen_at < ?)").bind(old),
+        env.DB.prepare("DELETE FROM party_rooms WHERE seen_at < ?").bind(old),
+      ]),
+    );
   },
 } satisfies ExportedHandler<Env>;

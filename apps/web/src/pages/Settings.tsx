@@ -28,6 +28,8 @@ import { setHelper, spotStore } from "../lib/spot";
 import { StorageBar } from "../components/StorageBar";
 import { logout, refreshAccount, sessionStore } from "../lib/session";
 import { formatBytes } from "../lib/tracks";
+import { Icon } from "../components/Icon";
+import { navigate } from "../router";
 import { attempt, toast } from "../lib/ui";
 
 export function SettingsPage() {
@@ -87,6 +89,14 @@ export function SettingsPage() {
       </section>
 
       {session?.referral && <ReferralSettings />}
+
+      <section>
+        <h2>Festa</h2>
+        <button className="setting-row" onClick={() => navigate("/festa")}>
+          <span>Os amigos escolhem as próximas músicas pelo celular deles</span>
+          <Icon name="party" size={18} />
+        </button>
+      </section>
 
       <section>
         <h2>Aparência</h2>

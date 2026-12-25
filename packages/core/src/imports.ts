@@ -57,6 +57,8 @@ export interface ImportOpts {
   tags?: string[];
   /** Se o link for de uma playlist: as músicas ficam ligadas a uma playlist no app. */
   playlist?: boolean;
+  /** Escolhida por um convidado da festa: chega sem avisos (a festa cuida dela). */
+  party?: boolean;
 }
 
 export type ImportTrackStatus = "queued" | "working" | "done" | "failed" | "skipped";

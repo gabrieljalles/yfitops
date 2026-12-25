@@ -26,6 +26,8 @@ import { DiscoverPage } from "./pages/Discover";
 import { navigate, useRoute } from "./router";
 import { finished, importsStore, stopImports, watchImports } from "./lib/imports";
 import { startSpot } from "./lib/spot";
+import { partyStore, resumeParty, stopParty } from "./lib/party";
+import { PartyGuestPage, PartyHostPage } from "./pages/Party";
 
 // Painel administrativo: só é baixado por quem é administrador.
 const AdminPage = lazy(() => import("./pages/Admin"));
@@ -79,6 +81,8 @@ export function App() {
     // este celular também ajuda a baixar (no Wi-Fi, com o app aberto ou tocando).
     watchImports();
     startSpot();
+    // Festa aberta antes de fechar o app: continua.
+    void resumeParty();
     // Economia de requisições: o que você muda vai na hora (saveItem); buscar o
     // que mudou em outro aparelho é a cada 5 min com o app aberto e na tela, ou
     // ao voltar para o app (se o último sync tiver mais de 1 min).
@@ -96,6 +100,7 @@ export function App() {
     return () => {
       clearInterval(interval);
       stopImports();
+      stopParty();
       document.removeEventListener("visibilitychange", onFocus);
       window.removeEventListener("online", onOnline);
     };
@@ -116,6 +121,8 @@ export function App() {
   }, []);
 
   if (parts[0] === "redefinir" && query.get("token")) return <ResetPage token={query.get("token")!} />;
+  // Convidado da festa: sem conta (e quem tem conta também entra como convidado).
+  if (parts[0] === "festa" && parts[1]) return <PartyGuestPage code={parts[1].toUpperCase()} />;
   if (session === undefined) return null;
   if (!session) return <AuthPage />;
   if (pending) return <PendingPage />;
@@ -133,6 +140,8 @@ export function App() {
             return <DiscoverPage />;
           case "ajustes":
             return <SettingsPage />;
+          case "festa":
+            return <PartyHostPage />;
           case "playlist":
           case "grupo": // links antigos
             return <GroupPage id={parts[1]} />;
@@ -152,6 +161,22 @@ export function App() {
         }
       })()}
     </Shell>
+  );
+}
+
+/** Festa aberta: um atalho para a fila e o QR code, em qualquer tela. */
+function PartyBanner() {
+  const { room, picks } = useStore(partyStore);
+  if (!room) return null;
+  const waiting = picks.filter((p) => p.state === "waiting" || p.state === "queued").length;
+  return (
+    <button className="party-banner" onClick={() => navigate("/festa")}>
+      <Icon name="party" size={18} />
+      <span>
+        {room.name} aberta{waiting ? ` · ${waiting} na fila` : ""}
+      </span>
+      <span className="muted small">ver</span>
+    </button>
   );
 }
 
@@ -197,6 +222,7 @@ function Shell({ section, children }: { section: string; children: React.ReactNo
           <SyncButton className="compact" />
         </header>
         <PaymentBanner />
+        {section !== "festa" && <PartyBanner />}
         <InstallAppBanner />
         {children}
       </main>

@@ -311,6 +311,33 @@ export function playNext(id: string) {
   set({ queue });
 }
 
+/**
+ * Festa: a música entra depois das outras escolhidas que ainda vão tocar (quem
+ * escolheu primeiro toca primeiro), antes do resto da fila. Com nada tocando, ou com
+ * a fila já terminada, ela começa a tocar.
+ */
+export function insertPartyTrack(id: string, partyIds: Set<string>) {
+  const s = playerStore.get();
+  if (s.index < 0) return playList([id]);
+  const queue = [...s.queue];
+  let at = s.index + 1;
+  for (let i = s.index + 1; i < queue.length; i++) if (partyIds.has(queue[i])) at = i + 1;
+  queue.splice(at, 0, id);
+  if (unshuffled) unshuffled = [...unshuffled, id];
+  const ended = !s.playing && !s.loading && s.index === s.queue.length - 1 && s.duration > 0 && s.time >= s.duration - 1;
+  set({ queue });
+  if (ended) jumpTo(at);
+}
+
+/** Tira da fila uma música que ainda não tocou (a escolha foi desfeita). */
+export function removeUpcoming(id: string) {
+  const s = playerStore.get();
+  const i = s.queue.indexOf(id, s.index + 1);
+  if (i < 0) return;
+  set({ queue: s.queue.filter((_, k) => k !== i) });
+  if (unshuffled) unshuffled = unshuffled.filter((x) => x !== id);
+}
+
 export function addToQueue(ids: string[]) {
   const s = playerStore.get();
   if (s.index < 0) return playList(ids);
