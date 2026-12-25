@@ -230,6 +230,8 @@ export function PartyGuestPage({ code }: { code: string }) {
   const [view, setView] = useState<PartyGuestView | null>(null);
   const [gone, setGone] = useState("");
   const [name, setName] = useState(stored(NAME_KEY));
+  /** Já disse o nome (quem toca vê quem escolheu cada música). */
+  const [joined, setJoined] = useState(!!stored(NAME_KEY).trim());
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<TrackSearchHit[] | null>(null);
   const [searching, setSearching] = useState(false);
@@ -273,11 +275,7 @@ export function PartyGuestPage({ code }: { code: string }) {
   };
 
   const pick = async (h: TrackSearchHit) => {
-    if (!name.trim()) {
-      setError("Antes, diga seu nome (aparece para todo mundo junto da música).");
-      nameRef.current?.focus();
-      return;
-    }
+    if (!name.trim()) return setJoined(false);
     setSending(h.id);
     setError("");
     try {
@@ -311,6 +309,41 @@ export function PartyGuestPage({ code }: { code: string }) {
     );
   if (!view) return <div className="page muted">Carregando…</div>;
 
+  // Primeiro, o nome: aparece junto de cada música escolhida.
+  if (!joined) {
+    const enter = () => {
+      if (!name.trim()) return;
+      store(NAME_KEY, name.trim());
+      setJoined(true);
+    };
+    return (
+      <div className="page party party-guest">
+        <p className="small muted party-brand">
+          <Icon name="compass" size={14} /> festa no yfitops
+        </p>
+        <h1>{view.name}</h1>
+        <label className="party-name">
+          <span>Qual é o seu nome?</span>
+          <input
+            ref={nameRef}
+            type="text"
+            value={name}
+            maxLength={30}
+            autoFocus
+            enterKeyHint="go"
+            placeholder="Como te chamam"
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && enter()}
+          />
+          <span className="small muted">Aparece junto das músicas que você escolher.</span>
+        </label>
+        <button className="primary" disabled={!name.trim()} onClick={enter}>
+          entrar
+        </button>
+      </div>
+    );
+  }
+
   const picked = new Set(view.picks.filter((p) => ["waiting", "queued", "playing"].includes(p.state)).map((p) => `${p.title}\n${p.artist}`));
   return (
     <div className="page party party-guest">
@@ -335,20 +368,12 @@ export function PartyGuestPage({ code }: { code: string }) {
       {view.open ? (
         <section>
           <h2>Escolha a próxima</h2>
-          <label className="party-name">
-            <span className="small muted">Seu nome</span>
-            <input
-              ref={nameRef}
-              type="text"
-              value={name}
-              maxLength={30}
-              placeholder="Como te chamam"
-              onChange={(e) => {
-                setName(e.target.value);
-                store(NAME_KEY, e.target.value.trim());
-              }}
-            />
-          </label>
+          <p className="small muted">
+            Escolhendo como <strong>{name.trim()}</strong> ·{" "}
+            <button className="link" onClick={() => setJoined(false)}>
+              trocar
+            </button>
+          </p>
           <div className="link-import">
             <label className="link-field">
               <span className="link-brand" aria-hidden="true">

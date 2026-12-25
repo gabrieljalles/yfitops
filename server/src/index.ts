@@ -597,7 +597,8 @@ app.post("/festa/:code/picks", async (c) => {
   const body = await c.req.json<{ deezerId: string; name?: string }>();
   const deezerId = String(body.deezerId ?? "");
   if (!/^\d{1,20}$/.test(deezerId)) fail(400, "Música inválida");
-  const name = text(body.name, 30) || "Convidado";
+  const name = text(body.name, 30);
+  if (!name) fail(400, "Diga seu nome antes de escolher");
   const db = c.env.DB;
   const same = await db
     .prepare("SELECT id FROM party_picks WHERE room_id = ? AND deezer_id = ? AND state IN ('waiting', 'queued', 'playing')")
